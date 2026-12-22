@@ -157,12 +157,12 @@ private fun RootSwitcher(vm: MainViewModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = vm.scanRoot == STANDARD_ROOT,
-                    onClick = { vm.setScanRoot(STANDARD_ROOT) },
+                    onClick = { vm.changeScanRoot(STANDARD_ROOT) },
                     label = { Text("Память (/storage/emulated/0)") },
                 )
                 FilterChip(
                     selected = vm.scanRoot == SYSTEM_ROOT,
-                    onClick = { vm.setScanRoot(SYSTEM_ROOT) },
+                    onClick = { vm.changeScanRoot(SYSTEM_ROOT) },
                     enabled = vm.rootOk,
                     label = { Text("Весь корень (/) · Root") },
                 )

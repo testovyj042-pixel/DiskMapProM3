@@ -114,7 +114,7 @@ class MainViewModel : ViewModel() {
         }
     }
 
-    fun setScanRoot(root: String) {
+    fun changeScanRoot(root: String) {
         if (root == SYSTEM_ROOT && !rootOk) {
             message = "Корень / доступен только с Root"
             return
