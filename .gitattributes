@@ -1,0 +1,5 @@
+# Служебные файлы Gradle не считаются частью языковой статистики GitHub
+gradlew linguist-vendored
+gradlew.bat linguist-vendored
+gradle/wrapper/* linguist-vendored
+*.jar binary

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Сам UI рисуется Jetpack Compose + Material 3, здесь только базовая тема окна -->
+    <style name="Theme.DiskMapPro" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>
