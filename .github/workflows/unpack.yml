@@ -1,0 +1,135 @@
+name: Unpack ZIP
+
+# Запускается при пуше .zip в корень ветки main или вручную.
+# Распаковывает архив в корень репозитория, удаляет сам ZIP,
+# делает коммит и пуш, затем запускает сборку APK.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '*.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: write   # коммит и пуш в main
+  actions: write    # запуск build.yml через gh workflow run
+
+concurrency:
+  group: unpack-zip
+  cancel-in-progress: false
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Find ZIP archive in repository root
+        id: find
+        run: |
+          ZIP=$(ls -1 ./*.zip 2>/dev/null | head -n 1 || true)
+          if [ -z "$ZIP" ]; then
+            echo "ZIP-архив в корне не найден, пропускаю распаковку"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          else
+            ZIP_NAME=$(basename "$ZIP")
+            echo "Найден архив: $ZIP_NAME"
+            echo "zip=$ZIP_NAME" >> "$GITHUB_OUTPUT"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Extract archive to repository root
+        if: steps.find.outputs.found == 'true'
+        env:
+          ZIP_NAME: ${{ steps.find.outputs.zip }}
+        run: |
+          set -euo pipefail
+          TMP=$(mktemp -d)
+          unzip -q "$ZIP_NAME" -d "$TMP"
+
+          SRC="$TMP"
+          # Если архив упакован с одной вложенной папкой (DiskMapProM3/...) — поднимаем её содержимое
+          if [ ! -f "$TMP/settings.gradle.kts" ]; then
+            COUNT=$(find "$TMP" -mindepth 1 -maxdepth 1 | wc -l)
+            FIRST=$(find "$TMP" -mindepth 1 -maxdepth 1 -type d | head -n 1)
+            if [ "$COUNT" = "1" ] && [ -n "$FIRST" ]; then
+              SRC="$FIRST"
+            fi
+          fi
+
+          echo "Копирую из: $SRC"
+          cp -a "$SRC"/. .
+          rm -f "$ZIP_NAME"
+          rm -rf "$TMP"
+          chmod +x gradlew || true
+
+      - name: Detect languages in repository
+        if: steps.find.outputs.found == 'true'
+        run: |
+          declare -A LINES
+          declare -A FILES
+          while IFS= read -r f; do
+            case "$f" in
+              *.kt|*.kts)       lang="Kotlin" ;;
+              *.java)           lang="Java" ;;
+              *.xml)            lang="XML" ;;
+              *.yml|*.yaml)     lang="YAML" ;;
+              *.md)             lang="Markdown" ;;
+              *.properties)     lang="Properties" ;;
+              *.pro)            lang="ProGuard" ;;
+              *.bat)            lang="Batch" ;;
+              *.sh|gradlew)     lang="Shell" ;;
+              *.json)           lang="JSON" ;;
+              *)                continue ;;
+            esac
+            n=$(wc -l < "$f" 2>/dev/null || echo 0)
+            n=$(echo "$n" | tr -d ' ')
+            LINES[$lang]=$(( ${LINES[$lang]:-0} + n ))
+            FILES[$lang]=$(( ${FILES[$lang]:-0} + 1 ))
+          done < <(find . -path ./.git -prune -o -type f -print | sed 's#^\./##' | grep -v '^gradle/wrapper/gradle-wrapper.jar$' || true)
+
+          # отчёт кладём во временную папку, иначе он попадёт в коммит
+          REPORT="$RUNNER_TEMP/lang-report.md"
+          {
+            echo "## 🔤 Языки в репозитории"
+            echo ""
+            echo "| Язык | Файлов | Строк |"
+            echo "|---|---:|---:|"
+            for k in "${!LINES[@]}"; do
+              echo "| $k | ${FILES[$k]} | ${LINES[$k]} |"
+            done | sort -t'|' -k4,4nr
+          } > "$REPORT"
+
+          cat "$REPORT"
+          cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit and push to main
+        id: commit
+        if: steps.find.outputs.found == 'true'
+        env:
+          ZIP_NAME: ${{ steps.find.outputs.zip }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B main
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Нет изменений для коммита"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git commit -m "chore: распаковка ${ZIP_NAME} в корень репозитория"
+          git push origin HEAD:main
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Trigger APK build
+        # Пуш через GITHUB_TOKEN не запускает другие workflow, поэтому запускаем сборку явно
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build.yml --ref main
