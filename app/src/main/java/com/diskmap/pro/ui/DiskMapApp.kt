@@ -25,6 +25,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.diskmap.pro.ui.theme.DiskMapTheme
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.haze
 
 /** Описание подтверждаемого действия: показывается диалогом, и только после «Да» вызывается action. */
 data class PendingAction(
@@ -76,6 +78,7 @@ fun DiskMapApp(vm: MainViewModel) {
     DiskMapTheme {
         var tab by rememberSaveable { mutableStateOf(Tab.EXPLORER) }
         val snackbar = remember { SnackbarHostState() }
+        val hazeState = remember { HazeState() }
 
         LaunchedEffect(vm.message) {
             val text = vm.message
@@ -93,15 +96,20 @@ fun DiskMapApp(vm: MainViewModel) {
                     .fillMaxSize()
                     .padding(inner),
             ) {
-                when (tab) {
-                    Tab.EXPLORER -> ExplorerScreen(vm)
-                    Tab.MAP -> TreemapScreen(vm)
-                    Tab.MEGA -> MegaCleanScreen(vm)
-                    Tab.SETTINGS -> SettingsScreen(vm)
+                // Контент помечен .haze(...) — Haze захватывает его пиксели, чтобы панель ниже
+                // могла показать настоящее размытие того, что находится у неё за спиной.
+                Box(modifier = Modifier.fillMaxSize().haze(hazeState)) {
+                    when (tab) {
+                        Tab.EXPLORER -> ExplorerScreen(vm)
+                        Tab.MAP -> TreemapScreen(vm)
+                        Tab.MEGA -> MegaCleanScreen(vm)
+                        Tab.SETTINGS -> SettingsScreen(vm)
+                    }
                 }
                 FloatingNavBar(
                     selected = tab,
                     onSelect = { tab = it },
+                    hazeState = hazeState,
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }

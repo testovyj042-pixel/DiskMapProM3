@@ -35,6 +35,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.hazeChild
 
 enum class Tab(val label: String, val icon: ImageVector) {
     EXPLORER("Проводник", Icons.Filled.Folder),
@@ -51,17 +54,25 @@ enum class Tab(val label: String, val icon: ImageVector) {
 fun FloatingNavBar(
     selected: Tab,
     onSelect: (Tab) -> Unit,
+    hazeState: HazeState,
     modifier: Modifier = Modifier,
 ) {
+    val glassTint = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f)
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            // Настоящее размытие контента позади панели (Haze), а не просто полупрозрачная заливка.
+            .hazeChild(
+                state = hazeState,
+                shape = RoundedCornerShape(32.dp),
+                style = HazeStyle(tint = glassTint, blurRadius = 24.dp),
+            ),
         shape = RoundedCornerShape(32.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f),
+        color = Color.Transparent,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
         shadowElevation = 8.dp,
-        tonalElevation = 3.dp,
+        tonalElevation = 0.dp,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),

@@ -53,14 +53,23 @@ class StorageScannerEngine(private val mode: AccessMode) {
     }
 
     private fun listShell(path: String): List<FsEntry> {
+        // Если сканируем сам корень /, виртуальные псевдо-ФС пропускаем ДО du/find,
+        // иначе du успевает надолго залипнуть на /proc ещё до того, как результат отбросят.
+        val root = path.trimEnd('/').ifEmpty { "/" }
+        val skipNames = if (root == SYSTEM_ROOT) VIRTUAL_DIRS.map { it.removePrefix("/") }.toSet() else emptySet()
+        val skipCase = if (skipNames.isNotEmpty()) {
+            "  case \"\$f\" in ${skipNames.joinToString("|") { sq(it) }}) continue ;; esac\n"
+        } else ""
         val script = buildString {
             append("cd ${sq(path)} 2>/dev/null || exit 0\n")
             append("for f in .[!.]* ..?* *; do\n")
             append("  [ -e \"\$f\" ] || [ -L \"\$f\" ] || continue\n")
+            append(skipCase)
             append("  t=\$(stat -c %Y \"\$f\" 2>/dev/null || echo 0)\n")
             append("  if [ -d \"\$f\" ] && [ ! -L \"\$f\" ]; then\n")
-            append("    s=\$(du -sk \"\$f\" 2>/dev/null | cut -f1)\n")
-            append("    c=\$(find \"\$f\" -type f 2>/dev/null | wc -l)\n")
+            // timeout защищает от зависания на одной проблемной папке (сетевые диски, битые точки монтирования)
+            append("    s=\$(timeout 8 du -sk \"\$f\" 2>/dev/null | cut -f1)\n")
+            append("    c=\$(timeout 8 find \"\$f\" -type f 2>/dev/null | wc -l)\n")
             append("    printf 'D|%s|%s|%s|%s\\n' \"\${s:-0}\" \"\${c:-0}\" \"\$t\" \"\$f\"\n")
             append("  else\n")
             append("    s=\$(wc -c < \"\$f\" 2>/dev/null)\n")
@@ -135,7 +144,8 @@ class StorageScannerEngine(private val mode: AccessMode) {
     /** Все файлы под корнем с размерами. Лимит защищает память на огромных деревьях. */
     suspend fun walkFiles(root: String, limit: Int = 300_000): List<FileRecord> = withContext(Dispatchers.IO) {
         if (useShell) {
-            val script = "find ${sq(root)} ${pruneExpr()} -type f -exec du -k {} + 2>/dev/null\n"
+            // timeout на весь обход: битая сетевая точка монтирования не должна вешать мега-сканер навсегда
+            val script = "timeout 180 find ${sq(root)} ${pruneExpr()} -type f -exec du -k {} + 2>/dev/null\n"
             ShellRunner.run(mode, script).asSequence().mapNotNull { line ->
                 val m = DU_LINE.find(line) ?: return@mapNotNull null
                 FileRecord(m.groupValues[2], m.groupValues[1].toLong() * 1024)
@@ -157,7 +167,7 @@ class StorageScannerEngine(private val mode: AccessMode) {
 
     suspend fun emptyDirs(root: String): List<String> = withContext(Dispatchers.IO) {
         if (useShell) {
-            ShellRunner.run(mode, "find ${sq(root)} ${pruneExpr()} -type d -empty -print 2>/dev/null\n")
+            ShellRunner.run(mode, "timeout 60 find ${sq(root)} ${pruneExpr()} -type d -empty -print 2>/dev/null\n")
                 .map { it.trim() }
                 .filter { it.isNotBlank() && it != root }
         } else {
@@ -232,9 +242,12 @@ class StorageScannerEngine(private val mode: AccessMode) {
         }
     }
 
-    /** Удаляет объекты целиком. Защищённые системные пути пропускаются. Возвращает число обработанных путей. */
+    /**
+     * Удаляет объекты целиком. Защиты системных разделов на уровне движка нет —
+     * пользователь подтверждает удаление в UI, в т.ч. для системных путей (isProtected только маркирует их там).
+     */
     suspend fun deleteAll(paths: List<String>): Int = withContext(Dispatchers.IO) {
-        val safe = paths.filter { it.isNotBlank() && !isProtected(it) }
+        val safe = paths.filter { it.isNotBlank() }
         if (useShell) {
             safe.chunked(100).forEach { chunk ->
                 ShellRunner.run(mode, "rm -rf -- ${chunk.joinToString(" ") { sq(it) }}\n")
@@ -245,9 +258,8 @@ class StorageScannerEngine(private val mode: AccessMode) {
         safe.size
     }
 
-    /** Очищает содержимое папки, саму папку оставляет. */
+    /** Очищает содержимое папки, саму папку оставляет. Без защиты на уровне движка — см. deleteAll. */
     suspend fun clearContents(path: String): Boolean = withContext(Dispatchers.IO) {
-        if (isProtected(path)) return@withContext false
         if (useShell) {
             ShellRunner.run(
                 mode,

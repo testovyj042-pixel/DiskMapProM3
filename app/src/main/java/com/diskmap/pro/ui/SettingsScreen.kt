@@ -94,10 +94,12 @@ fun SettingsScreen(vm: MainViewModel) {
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Защита системы", style = MaterialTheme.typography.titleMedium)
+                    Text("Системные разделы", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Разделы /system, /boot, /vendor, /product, /odm и /system_ext защищены " +
-                            "от удаления и очистки даже при Root. Корни /data и /storage тоже заблокированы.",
+                        "Жёсткой блокировки удаления нет: с Root можно удалить что угодно, включая " +
+                            "/system, /boot, /vendor, /data и /storage. Для таких путей приложение " +
+                            "показывает усиленное предупреждение перед удалением вместо обычного. " +
+                            "Неправильное удаление системных файлов может сделать устройство неработоспособным.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(

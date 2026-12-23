@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Покрывает весь корень устройства, чтобы FileProvider мог отдать любой абсолютный путь
+     (нужно для открытия файлов вне /storage/emulated/0, например с Root). -->
+<paths>
+    <root-path name="root" path="/" />
+</paths>

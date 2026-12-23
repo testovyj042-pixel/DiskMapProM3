@@ -1,5 +1,8 @@
 package com.diskmap.pro.ui
 
+import android.content.Context
+import android.content.Intent
+import android.webkit.MimeTypeMap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -49,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.diskmap.pro.core.AccessMode
 import com.diskmap.pro.core.FsEntry
 import com.diskmap.pro.core.SYSTEM_ROOT
@@ -57,12 +61,34 @@ import com.diskmap.pro.core.SortMode
 import com.diskmap.pro.core.formatBytes
 import com.diskmap.pro.core.formatDate
 import com.diskmap.pro.core.isProtected
+import com.diskmap.pro.core.extOf
 import com.diskmap.pro.core.joinPath
 import com.diskmap.pro.core.sortedBy
 import androidx.compose.ui.draw.clip
+import java.io.File
 
 /** Нижний отступ, чтобы контент не прятался под плавающей панелью. */
 val NAV_CLEARANCE = 112.dp
+
+/**
+ * Открывает файл системным приложением через FileProvider (работает для любых путей,
+ * включая /data и /system при Root, т.к. authority настроен на весь корень устройства).
+ */
+fun openFileExternally(context: Context, path: String, onNoHandler: () -> Unit) {
+    val file = File(path)
+    val uri = runCatching {
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }.getOrNull() ?: return onNoHandler()
+
+    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extOf(path)) ?: "*/*"
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, mime)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    val handled = runCatching { context.startActivity(intent) }.isSuccess
+    if (!handled) onNoHandler()
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -124,6 +150,11 @@ fun ExplorerScreen(vm: MainViewModel) {
                 parentTotal = total,
                 onOpen = { vm.open(entry.path) },
                 onInfo = { vm.showInfo(entry) },
+                onOpenFile = {
+                    openFileExternally(context, entry.path) {
+                        vm.message = "Нет приложения, которое может открыть «${entry.name}»"
+                    }
+                },
             )
         }
 
@@ -204,6 +235,7 @@ private fun EntryRow(
     parentTotal: Long,
     onOpen: () -> Unit,
     onInfo: () -> Unit,
+    onOpenFile: () -> Unit,
 ) {
     val share = (entry.sizeBytes.toFloat() / parentTotal).coerceIn(0f, 1f)
     val accent = if (entry.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
@@ -213,7 +245,9 @@ private fun EntryRow(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(
-                onClick = { if (entry.isDir) onOpen() else onInfo() },
+                // Тап по файлу открывает его системным приложением; по папке — заходит внутрь.
+                // Инфо и удаление остаются по долгому нажатию или кнопке «i».
+                onClick = { if (entry.isDir) onOpen() else onOpenFile() },
                 onLongClick = onInfo,
             ),
         shape = RoundedCornerShape(16.dp),
@@ -291,7 +325,9 @@ private fun InfoSheet(vm: MainViewModel, onRequest: (PendingAction) -> Unit) {
             if (protected) {
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Системный раздел защищён: удаление и очистка заблокированы.",
+                    "Это системный раздел Android. Удаление или очистка может сделать " +
+                        "устройство неработоспособным, вплоть до невозможности загрузки. " +
+                        "Защиты от этого в приложении нет — действуйте только если понимаете риск.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -303,15 +339,19 @@ private fun InfoSheet(vm: MainViewModel, onRequest: (PendingAction) -> Unit) {
                     onClick = {
                         onRequest(
                             PendingAction(
-                                title = "Очистить содержимое?",
-                                text = "Все файлы и папки внутри «${entry.name}» будут удалены. Сама папка останется.",
+                                title = if (protected) "Очистить СИСТЕМНЫЙ раздел?" else "Очистить содержимое?",
+                                text = if (protected) {
+                                    "«${entry.path}» — системный раздел. Очистка его содержимого " +
+                                        "может привести к невозможности загрузки устройства. Продолжить?"
+                                } else {
+                                    "Все файлы и папки внутри «${entry.name}» будут удалены. Сама папка останется."
+                                },
                                 confirmLabel = "Очистить",
                                 destructive = true,
                                 action = { vm.clearFolder(entry) },
                             ),
                         )
                     },
-                    enabled = !protected,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Очистить содержимое") }
                 Spacer(Modifier.height(8.dp))
@@ -320,15 +360,20 @@ private fun InfoSheet(vm: MainViewModel, onRequest: (PendingAction) -> Unit) {
                 onClick = {
                     onRequest(
                         PendingAction(
-                            title = "Удалить навсегда?",
-                            text = "«${entry.name}» будет удалён без возможности восстановления.",
+                            title = if (protected) "Удалить СИСТЕМНЫЙ объект?" else "Удалить навсегда?",
+                            text = if (protected) {
+                                "«${entry.path}» — часть системного раздела Android. Удаление может " +
+                                    "сделать устройство неработоспособным вплоть до необходимости перепрошивки. " +
+                                    "Это действие необратимо. Продолжить?"
+                            } else {
+                                "«${entry.name}» будет удалён без возможности восстановления."
+                            },
                             confirmLabel = "Удалить",
                             destructive = true,
                             action = { vm.deletePaths(listOf(entry.path)) },
                         ),
                     )
                 },
-                enabled = !protected,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Удалить навсегда") }

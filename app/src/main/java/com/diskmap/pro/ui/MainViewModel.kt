@@ -17,7 +17,6 @@ import com.diskmap.pro.core.SYSTEM_ROOT
 import com.diskmap.pro.core.ShellRunner
 import com.diskmap.pro.core.SortMode
 import com.diskmap.pro.core.StorageScannerEngine
-import com.diskmap.pro.core.isProtected
 import com.diskmap.pro.core.joinPath
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -193,10 +192,6 @@ class MainViewModel : ViewModel() {
     }
 
     fun clearFolder(entry: FsEntry) {
-        if (isProtected(entry.path)) {
-            message = "Системный раздел защищён от очистки"
-            return
-        }
         val m = mode
         viewModelScope.launch {
             try {

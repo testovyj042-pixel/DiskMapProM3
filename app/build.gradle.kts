@@ -57,5 +57,8 @@ dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
 
+    // Haze: настоящее размытие фона (backdrop blur) под плавающей панелью навигации
+    implementation("dev.chrisbanes.haze:haze:0.7.3")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
